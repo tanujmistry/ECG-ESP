@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ECG Monitor — ADS1299</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background:#020c0e; color:#00ffc8;
+  font-family:'Courier New',monospace;
+  height:100vh; display:flex; flex-direction:column; overflow:hidden;
+}
+#header {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:8px 16px; border-bottom:1px solid #0a3a3a; background:#030f12; flex-shrink:0;
+}
+.htitle { font-size:18px; letter-spacing:4px; color:#00ffc8; }
+.hsub   { font-size:11px; color:#3a7070; letter-spacing:2px; }
+.hright { display:flex; align-items:center; gap:16px; }
+#sDot { width:10px;height:10px;border-radius:50%;background:#ffcc00;box-shadow:0 0 8px #ffcc00;display:inline-block; }
+#sDot.live{background:#00ffc8;box-shadow:0 0 8px #00ffc8;}
+#clock{font-size:20px;color:#00ffc8;letter-spacing:2px;}
+#body{display:flex;flex:1;min-height:0;}
+
+/* LEFT */
+#left{width:175px;flex-shrink:0;border-right:1px solid #0a3a3a;padding:10px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;}
+.vtbox{border:1px solid #0a3a3a;border-radius:3px;padding:8px;text-align:center;background:#030f12;}
+.vtlabel{font-size:10px;color:#3a7070;letter-spacing:2px;margin-bottom:3px;}
+.vtval{font-size:28px;color:#00ffc8;text-shadow:0 0 16px rgba(0,255,200,.5);line-height:1;}
+.vtval.warn{color:#ff4f4f;text-shadow:0 0 16px rgba(255,79,79,.5);}
+.vtunit{font-size:11px;color:#3a7070;margin-top:2px;}
+.sec{font-size:10px;color:#3a7070;letter-spacing:2px;border-bottom:1px solid #0a3a3a;padding-bottom:3px;margin-top:4px;}
+.bgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px;}
+button{padding:6px;border:1px solid #0a3a3a;background:transparent;color:#3a7070;font-family:'Courier New',monospace;font-size:11px;letter-spacing:1px;cursor:pointer;border-radius:2px;transition:all .15s;}
+button:hover{border-color:#00ffc8;color:#00ffc8;background:rgba(0,255,200,.06);}
+button.on{border-color:#00ffc8;color:#00ffc8;background:rgba(0,255,200,.12);}
+
+/* CENTER */
+#center{flex:1;display:flex;flex-direction:column;min-width:0;}
+#tbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid #0a3a3a;background:#030f12;flex-shrink:0;}
+.tgrp{display:flex;gap:4px;align-items:center;}
+.tlbl{font-size:10px;color:#3a7070;letter-spacing:1px;margin-right:2px;}
+#cwrap{flex:1;position:relative;min-height:0;background:#030f12;}
+canvas{position:absolute;top:0;left:0;display:block;}
+#sbar{display:flex;gap:20px;align-items:center;padding:5px 12px;border-top:1px solid #0a3a3a;background:#030f12;flex-shrink:0;font-size:11px;color:#3a7070;letter-spacing:1px;}
+#sbar span{color:#00ffc8;}
+
+/* RIGHT */
+#right{width:165px;flex-shrink:0;border-left:1px solid #0a3a3a;padding:10px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;}
+.frow{display:flex;justify-content:space-between;align-items:center;padding:5px 7px;border:1px solid #0a3a3a;border-radius:2px;cursor:pointer;transition:all .15s;}
+.frow.on{border-color:#00ffc8;background:rgba(0,255,200,.05);}
+.fname{font-size:11px;letter-spacing:1px;color:#3a7070;}
+.fname.on{color:#00ffc8;}
+.ffreq{font-size:10px;color:#3a7070;}
+.pill{width:26px;height:14px;border-radius:7px;background:#0a3a3a;position:relative;transition:background .2s;flex-shrink:0;}
+.pill.on{background:#00ffc8;}
+.pill::after{content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#020c0e;transition:transform .2s;}
+.pill.on::after{transform:translateX(12px);}
+.glbl{display:flex;justify-content:space-between;font-size:11px;color:#3a7070;margin-bottom:6px;}
+.gval{color:#00ffc8;}
+input[type=range]{-webkit-appearance:none;width:100%;height:2px;background:#0a3a3a;border-radius:2px;outline:none;cursor:pointer;}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;background:#00ffc8;border-radius:50%;box-shadow:0 0 6px #00ffc8;}
+#cBtn{width:100%;padding:9px;border:1px solid #00ffc8;background:rgba(0,255,200,.08);color:#00ffc8;font-size:12px;letter-spacing:2px;cursor:pointer;border-radius:2px;font-family:'Courier New',monospace;transition:all .2s;}
+#cBtn:hover{background:rgba(0,255,200,.18);}
+#cBtn.disc{border-color:#ff4f4f;color:#ff4f4f;background:rgba(255,79,79,.08);}
+#logBox{background:#010809;border:1px solid #0a3a3a;border-radius:2px;padding:6px;height:130px;overflow-y:auto;font-size:10px;line-height:1.6;color:#3a7070;}
+#logBox .l{color:#00ffc8;} #logBox .w{color:#ff4f4f;} #logBox .i{color:#00b8ff;}
+.gain-info{font-size:10px;color:#3a7070;line-height:1.6;margin-top:2px;}
+.gain-info b{color:#00ffc8;}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div>
+    <div class="htitle">♥ CARDIO·SCAN</div>
+    <div class="hsub">ADS1299 · NIELIT · ESP32</div>
+  </div>
+  <div class="hright">
+    <div id="sDot"></div>
+    <span id="sLbl" style="font-size:12px;color:#3a7070;letter-spacing:1px">DEMO MODE</span>
+    <span id="clock">00:00:00</span>
+  </div>
+</div>
+
+<div id="body">
+  <!-- LEFT -->
+  <div id="left">
+    <div class="sec">Vitals</div>
+    <div class="vtbox">
+      <div class="vtlabel">HEART RATE</div>
+      <div class="vtval" id="vBpm">--</div>
+      <div class="vtunit">BPM</div>
+    </div>
+    <div class="vtbox">
+      <div class="vtlabel">AMPLITUDE</div>
+      <div class="vtval" id="vAmp" style="font-size:20px">--</div>
+      <div class="vtunit">µV p-p</div>
+    </div>
+    <div class="vtbox">
+      <div class="vtlabel">RR INTERVAL</div>
+      <div class="vtval" id="vRR" style="font-size:20px">--</div>
+      <div class="vtunit">ms</div>
+    </div>
+    <div class="vtbox">
+      <div class="vtlabel">SNR</div>
+      <div class="vtval" id="vSNR" style="font-size:20px">--</div>
+      <div class="vtunit">dB</div>
+    </div>
+    <div class="sec">View</div>
+    <div class="bgrid">
+      <button class="on" id="bSingle" onclick="setView('single',this)">SINGLE</button>
+      <button id="bMulti" onclick="setView('multi',this)">3-LEAD</button>
+      <button id="bFFT"   onclick="setView('fft',this)">FFT</button>
+      <button id="bPause" onclick="doPause()">⏸ PAUSE</button>
+    </div>
+    <div class="sec">Channels</div>
+    <div class="bgrid">
+      <button class="on" onclick="selCh(0,this)">CH1</button>
+      <button onclick="selCh(1,this)">CH2</button>
+      <button onclick="selCh(2,this)">CH3</button>
+      <button onclick="selCh(3,this)">CH4</button>
+    </div>
+  </div>
+
+  <!-- CENTER -->
+  <div id="center">
+    <div id="tbar">
+      <div class="tgrp">
+        <span class="tlbl">SOURCE:</span>
+        <button class="on" id="bDemo" onclick="srcDemo(this)">DEMO</button>
+        <button id="bSerial" onclick="srcSerial(this)">SERIAL</button>
+      </div>
+      <div class="tgrp">
+        <span class="tlbl">SCALE:</span>
+        <button onclick="adjScale(2,this)">×2</button>
+        <button class="on" onclick="adjScale(1,this)" id="bS1">AUTO</button>
+        <button onclick="adjScale(0.5,this)">÷2</button>
+      </div>
+      <div class="tgrp">
+        <button onclick="doClear()" style="color:#ff6b35;border-color:#ff6b35">✕ CLEAR</button>
+      </div>
+      <div class="tgrp" style="margin-left:auto">
+        <span class="tlbl" id="scaleInfo" style="color:#00ffc8;font-size:11px">AUTO SCALE</span>
+      </div>
+    </div>
+    <div id="cwrap"><canvas id="cvs"></canvas></div>
+    <div id="sbar">
+      SAMPLES: <span id="sSamp">0</span>
+      &nbsp; BUF: <span id="sBuf">0</span>
+      &nbsp; P-P: <span id="sPP">-- ms</span>
+      &nbsp; RAW µV: <span id="sRaw">--</span>
+      <div style="flex:1"></div>
+      FILTERS: <span id="sFilt">HP · LP · NOTCH · DC</span>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div id="right">
+    <div class="sec">Serial Port</div>
+    <button id="cBtn" onclick="doConnect()">⚡ CONNECT</button>
+    <div style="font-size:10px;color:#3a7070;line-height:1.7;margin-top:4px">
+      Chrome/Edge only.<br>
+      Close Arduino Serial<br>
+      Monitor first.<br>
+      ESP32 @ 115200 baud.
+    </div>
+
+    <div class="sec">Filters</div>
+    <div class="frow on" id="fr-hp"    onclick="togF('hp')">
+      <span class="fname on" id="fn-hp">HIGH-PASS</span>
+      <span class="ffreq">0.5Hz</span>
+      <div class="pill on" id="fp-hp"></div>
+    </div>
+    <div class="frow on" id="fr-lp"    onclick="togF('lp')">
+      <span class="fname on" id="fn-lp">LOW-PASS</span>
+      <span class="ffreq">40Hz</span>
+      <div class="pill on" id="fp-lp"></div>
+    </div>
+    <div class="frow on" id="fr-notch" onclick="togF('notch')">
+      <span class="fname on" id="fn-notch">NOTCH</span>
+      <span class="ffreq">50Hz</span>
+      <div class="pill on" id="fp-notch"></div>
+    </div>
+    <div class="frow on" id="fr-dc"    onclick="togF('dc')">
+      <span class="fname on" id="fn-dc">BASELINE</span>
+      <span class="ffreq">DC</span>
+      <div class="pill on" id="fp-dc"></div>
+    </div>
+
+    <div class="sec">Display Scale</div>
+    <div>
+      <div class="glbl">MANUAL GAIN <span class="gval" id="gLbl">1.0×</span></div>
+      <input type="range" min="1" max="100" value="10" id="gSlide"
+        oninput="manualGain=this.value/10;document.getElementById('gLbl').textContent=manualGain.toFixed(1)+'×';autoScale=false;document.getElementById('scaleInfo').textContent='MANUAL '+manualGain.toFixed(1)+'×'">
+    </div>
+    <div class="gain-info">
+      If signal too thick:<br>
+      → reduce manual gain<br>
+      If too small:<br>
+      → increase manual gain<br>
+      <b>AUTO</b> = fits to screen
+    </div>
+
+    <div class="sec">Log</div>
+    <div id="logBox"><div class="l">[INIT] Dashboard ready</div></div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════
+const SPS = 250;
+const BUF = SPS * 8;   // 8 seconds
+const NEON='#00ffc8', BLUE='#00b8ff', ORANGE='#ff9500', RED='#ff4f4f';
+
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+let b1=new Float32Array(BUF);  // filtered CH1
+let b2=new Float32Array(BUF);  // synth CH2
+let b3=new Float32Array(BUF);  // synth CH3
+let wi=0, tot=0;
+
+let paused=false, view='single', src='demo';
+let manualGain=1.0, autoScale=true;
+let scaleMultiplier=1.0;  // set by adjScale buttons
+
+// Dashboard-side filters (applied on top of what ESP32 already filtered)
+let F={hp:true, lp:true, notch:true, dc:true};
+// These are lighter since ESP32 already did heavy filtering
+let dhp_x1=0,dhp_y1=0, dlp_y1=0;
+let dn_x1=0,dn_x2=0,dn_y1=0,dn_y2=0;
+let ddc=0;
+
+// R-peak
+let lastR=0, bpms=[], rMarks=[];
+
+// Demo
+let dT=0, dBPM=72, dTimer=null;
+
+// Serial
+let port=null, reader=null, sBuf='';
+
+// Canvas
+const cvs=document.getElementById('cvs');
+const ctx=cvs.getContext('2d');
+
+// Auto-scale tracking
+let sigMin=0, sigMax=0, sigMinSlow=0, sigMaxSlow=0;
+
+// ═══════════════════════════════════════════
+//  CLOCK
+// ═══════════════════════════════════════════
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById('clock').textContent=
+    [n.getHours(),n.getMinutes(),n.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+},1000);
+
+// ═══════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════
+function log(msg,t='l'){
+  const b=document.getElementById('logBox');
+  const d=document.createElement('div');
+  d.className=t; d.textContent=msg;
+  b.appendChild(d);
+  while(b.children.length>60) b.removeChild(b.firstChild);
+  b.scrollTop=b.scrollHeight;
+}
+
+// ═══════════════════════════════════════════
+//  DEMO ECG GENERATOR
+// ═══════════════════════════════════════════
+function ecgSamp(t, bpm){
+  const ph=((t*bpm/60)%1+1)%1;
+  let v=0;
+  // P wave
+  if(ph>=0.08&&ph<0.20){const x=(ph-.14)/.05;v+=.15*Math.exp(-x*x*8);}
+  // Q dip
+  if(ph>=0.22&&ph<0.245){const x=(ph-.23)/.008;v-=.08*Math.exp(-x*x*5);}
+  // R peak — sharp spike
+  if(ph>=0.24&&ph<0.30){const x=(ph-.258)/.007;v+=1.0*Math.exp(-x*x*8);}
+  // S dip
+  if(ph>=0.265&&ph<0.30){const x=(ph-.278)/.007;v-=.2*Math.exp(-x*x*6);}
+  // T wave
+  if(ph>=0.33&&ph<0.50){const x=(ph-.41)/.065;v+=.28*Math.exp(-x*x*3);}
+  // Baseline wander + tiny noise
+  v+=.015*Math.sin(2*Math.PI*.08*t)+(Math.random()-.5)*.008;
+  return v*800; // µV — realistic ECG ~800µV peak
+}
+
+// ═══════════════════════════════════════════
+//  DASHBOARD-SIDE FILTER (light, ESP32 already filtered)
+// ═══════════════════════════════════════════
+function dashFilter(x){
+  let y=x;
+  if(F.dc){ddc=.999*ddc+.001*x; y=x-ddc;}
+  if(F.hp){const ny=.997*(dhp_y1+y-dhp_x1);dhp_x1=y;dhp_y1=ny;y=ny;}
+  if(F.notch){
+    const c2=Math.cos(2*Math.PI*50/SPS),r=.97;
+    const ny=y-2*c2*dn_x1+dn_x2+2*r*c2*dn_y1-r*r*dn_y2;
+    dn_x2=dn_x1;dn_x1=y;dn_y2=dn_y1;dn_y1=ny;y=ny;
+  }
+  if(F.lp){const a=.12;y=dlp_y1+a*(y-dlp_y1);dlp_y1=y;}
+  return y;
+}
+
+// ═══════════════════════════════════════════
+//  PUSH SAMPLE
+// ═══════════════════════════════════════════
+let rawDisplay = 0;
+function push(rawVal){
+  if(paused) return;
+  const fv = dashFilter(rawVal);
+  const idx = wi%BUF;
+  b1[idx]=fv;
+  b2[idx]=fv*.65+(Math.random()-.5)*15;
+  b3[idx]=-fv*.35+(Math.random()-.5)*12;
+
+  // Auto-scale: track signal range with slow smoothing
+  if(fv>sigMax) sigMax=fv;
+  if(fv<sigMin) sigMin=fv;
+  sigMaxSlow=sigMaxSlow*.9995+sigMax*.0005;
+  sigMinSlow=sigMinSlow*.9995+sigMin*.0005;
+  // Decay peaks slowly
+  sigMax*=.9995; sigMin*=.9995;
+
+  detectR(fv, wi);
+  wi++; tot++;
+  rawDisplay = rawVal;
+
+  document.getElementById('sSamp').textContent=tot.toLocaleString();
+  document.getElementById('sBuf').textContent=Math.min(tot,BUF);
+  if(tot%25===0) document.getElementById('sRaw').textContent=Math.round(rawVal)+' µV';
+}
+
+// ═══════════════════════════════════════════
+//  R-PEAK DETECTION
+// ═══════════════════════════════════════════
+function detectR(v, idx){
+  // Dynamic threshold: 60% of recent max
+  const thresh = sigMaxSlow * 0.60;
+  if(v > Math.max(thresh, 50) && (idx-lastR) > SPS*0.35) {
+    const rr=idx-lastR;
+    if(lastR>0&&rr>0){
+      const bpm=Math.round(60/(rr/SPS));
+      if(bpm>30&&bpm<200){
+        bpms.push(bpm); if(bpms.length>8) bpms.shift();
+        const avg=Math.round(bpms.reduce((a,b)=>a+b,0)/bpms.length);
+        const el=document.getElementById('vBpm');
+        el.textContent=avg;
+        el.className='vtval'+(avg>100||avg<50?' warn':'');
+        const rrMs=Math.round(rr/SPS*1000);
+        document.getElementById('vRR').textContent=rrMs;
+        document.getElementById('sPP').textContent=rrMs+' ms';
+        rMarks.push(idx); if(rMarks.length>15) rMarks.shift();
+        // Amplitude
+        const pp=Math.round(sigMaxSlow-sigMinSlow);
+        document.getElementById('vAmp').textContent=pp;
+        document.getElementById('vSNR').textContent=Math.round(20*Math.log10((pp+1)/20));
+      }
+    }
+    lastR=idx;
+  }
+}
+
+// ═══════════════════════════════════════════
+//  COMPUTE DISPLAY SCALE (auto or manual)
+// ═══════════════════════════════════════════
+function getScale(H){
+  if(autoScale){
+    const range=sigMaxSlow-sigMinSlow;
+    if(range < 10) return (H*0.3)/500; // default when no signal
+    // fit range to 70% of canvas height
+    return (H * 0.70) / range * scaleMultiplier;
+  } else {
+    return (H/4)/500 * manualGain * scaleMultiplier;
+  }
+}
+
+// ═══════════════════════════════════════════
+//  DRAW GRID
+// ═══════════════════════════════════════════
+function drawGrid(W, H, yOff=0, h=null){
+  const hh = h||H;
+  // Minor grid (1mm equivalent)
+  ctx.strokeStyle='rgba(0,255,200,.04)'; ctx.lineWidth=.5;
+  for(let x=0;x<W;x+=20){ctx.beginPath();ctx.moveTo(x,yOff);ctx.lineTo(x,yOff+hh);ctx.stroke();}
+  for(let y=yOff;y<yOff+hh;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  // Major grid (5mm)
+  ctx.strokeStyle='rgba(0,255,200,.12)'; ctx.lineWidth=.8;
+  for(let x=0;x<W;x+=100){ctx.beginPath();ctx.moveTo(x,yOff);ctx.lineTo(x,yOff+hh);ctx.stroke();}
+  for(let y=yOff;y<yOff+hh;y+=100){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+}
+
+// ═══════════════════════════════════════════
+//  DRAW SINGLE CHANNEL — SHARP LINE
+// ═══════════════════════════════════════════
+function drawSingle(W, H){
+  drawGrid(W,H);
+
+  // Center dashed line
+  ctx.strokeStyle='rgba(0,255,200,.1)';ctx.lineWidth=1;
+  ctx.setLineDash([4,10]);
+  ctx.beginPath();ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();
+  ctx.setLineDash([]);
+
+  const show=Math.min(tot,BUF);
+  if(show<4) return;
+
+  const step = W/Math.min(show,W);
+  const mid  = H/2;
+  const scale= getScale(H);
+
+  // ── SINGLE SHARP LINE (no glow blur that makes it thick) ──
+  // Build points
+  const displayPts = Math.min(show, W);
+  const pts=[];
+  for(let i=0;i<displayPts;i++){
+    const si=(wi-displayPts+i+BUF*100)%BUF;
+    pts.push({x:i*step, y:mid - b1[si]*scale});
+  }
+
+  // Draw glow (wide, transparent)
+  ctx.beginPath();
+  ctx.strokeStyle=NEON; ctx.lineWidth=4; ctx.globalAlpha=.08;
+  ctx.shadowColor=NEON; ctx.shadowBlur=0;
+  for(let i=0;i<pts.length;i++) i?ctx.lineTo(pts[i].x,pts[i].y):ctx.moveTo(pts[i].x,pts[i].y);
+  ctx.stroke();
+
+  // Draw medium glow
+  ctx.beginPath();
+  ctx.strokeStyle=NEON; ctx.lineWidth=2; ctx.globalAlpha=.25;
+  for(let i=0;i<pts.length;i++) i?ctx.lineTo(pts[i].x,pts[i].y):ctx.moveTo(pts[i].x,pts[i].y);
+  ctx.stroke();
+
+  // Draw SHARP core line
+  ctx.beginPath();
+  ctx.strokeStyle=NEON; ctx.lineWidth=1.5; ctx.globalAlpha=1.0;
+  ctx.shadowColor='rgba(0,255,200,0.6)'; ctx.shadowBlur=3;
+  for(let i=0;i<pts.length;i++) i?ctx.lineTo(pts[i].x,pts[i].y):ctx.moveTo(pts[i].x,pts[i].y);
+  ctx.stroke();
+
+  ctx.globalAlpha=1; ctx.shadowBlur=0;
+
+  // Calibration bar (1mV scale marker on left)
+  const oneMV = 1000 * scale; // pixels per 1000µV
+  if(oneMV > 5 && oneMV < H/2){
+    ctx.strokeStyle='rgba(255,107,53,.7)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(8,H-30); ctx.lineTo(8,H-30-oneMV); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4,H-30); ctx.lineTo(12,H-30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4,H-30-oneMV); ctx.lineTo(12,H-30-oneMV); ctx.stroke();
+    ctx.fillStyle='rgba(255,107,53,.7)'; ctx.font='10px Courier New';
+    ctx.fillText('1mV',14,H-30-oneMV/2+4);
+  }
+
+  // R-peak markers (small circle, no big blob)
+  rMarks.forEach(ri=>{
+    const d=(wi-1)-ri;
+    if(d<0||d>=displayPts) return;
+    const x=(displayPts-1-d)*step;
+    const y=mid-b1[ri%BUF]*scale;
+    ctx.beginPath(); ctx.arc(x,y,3,0,Math.PI*2);
+    ctx.fillStyle=RED; ctx.shadowColor=RED; ctx.shadowBlur=8; ctx.fill();
+    ctx.shadowBlur=0;
+  });
+
+  // Sweep cursor
+  const cx=(wi%displayPts)*step;
+  ctx.strokeStyle='rgba(0,255,200,.2)'; ctx.lineWidth=1;
+  ctx.setLineDash([2,5]);
+  ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// ═══════════════════════════════════════════
+//  DRAW 3-LEAD
+// ═══════════════════════════════════════════
+function drawMulti(W,H){
+  const lH=Math.floor(H/3);
+  const bufs=[b1,b2,b3];
+  const cols=[NEON,BLUE,ORANGE];
+  const lbls=['CH1 – Lead I','CH2 – Lead II','CH3 – Lead III'];
+
+  bufs.forEach((b,i)=>{
+    const yo=i*lH;
+    drawGrid(W,H,yo,lH);
+    if(i<2){ctx.strokeStyle='rgba(0,255,200,.15)';ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(0,yo+lH);ctx.lineTo(W,yo+lH);ctx.stroke();}
+    ctx.fillStyle='rgba(0,255,200,.4)';ctx.font='11px Courier New';
+    ctx.fillText(lbls[i],8,yo+15);
+
+    const show=Math.min(tot,BUF);if(show<4) return;
+    const displayPts=Math.min(show,W);
+    const step=W/displayPts;
+    const mid=yo+lH/2;
+    const scale=getScale(lH);
+
+    // Glow
+    ctx.beginPath();ctx.strokeStyle=cols[i];ctx.lineWidth=3;ctx.globalAlpha=.1;
+    for(let j=0;j<displayPts;j++){const si=(wi-displayPts+j+BUF*100)%BUF;const x=j*step,y=mid-b[si]*scale;j?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+    ctx.stroke();
+    // Sharp line
+    ctx.beginPath();ctx.strokeStyle=cols[i];ctx.lineWidth=1.2;ctx.globalAlpha=1;
+    ctx.shadowColor=cols[i];ctx.shadowBlur=3;
+    for(let j=0;j<displayPts;j++){const si=(wi-displayPts+j+BUF*100)%BUF;const x=j*step,y=mid-b[si]*scale;j?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+    ctx.stroke();ctx.shadowBlur=0;
+  });
+}
+
+// ═══════════════════════════════════════════
+//  DRAW FFT
+// ═══════════════════════════════════════════
+function drawFFT(W,H){
+  drawGrid(W,H);
+  const N=256;
+  if(tot<N){ctx.fillStyle='#3a7070';ctx.font='14px Courier New';ctx.fillText('Collecting... ('+tot+'/'+N+')',20,H/2);return;}
+  const samps=[];
+  for(let i=0;i<N;i++) samps.push(b1[(wi-N+i+BUF*100)%BUF]);
+  const mag=new Float32Array(N/2);
+  for(let k=1;k<N/2;k++){
+    let re=0,im=0;
+    for(let n=0;n<N;n++){const w=.5*(1-Math.cos(2*Math.PI*n/(N-1)));re+=samps[n]*w*Math.cos(2*Math.PI*k*n/N);im-=samps[n]*w*Math.sin(2*Math.PI*k*n/N);}
+    mag[k]=Math.sqrt(re*re+im*im)/N;
+  }
+  const maxF=80,bW=SPS/N,maxB=Math.floor(maxF/bW);
+  let mx=1; for(let k=1;k<maxB;k++) if(mag[k]>mx) mx=mag[k];
+  for(let k=1;k<maxB;k++){
+    const freq=k*bW,x=(freq/maxF)*W,bH=(mag[k]/mx)*(H-35);
+    ctx.fillStyle=(freq>=48&&freq<=52)?RED:BLUE;ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=3;
+    ctx.fillRect(x,H-35-bH,Math.max(2,W/maxB-1),bH);
+  }
+  ctx.shadowBlur=0;
+  ctx.fillStyle='rgba(0,255,200,.45)';ctx.font='10px Courier New';
+  for(let f=0;f<=maxF;f+=10) ctx.fillText(f+'Hz',(f/maxF)*W+2,H-8);
+  const nx=(50/maxF)*W;
+  ctx.strokeStyle=RED;ctx.lineWidth=1;ctx.setLineDash([3,4]);
+  ctx.beginPath();ctx.moveTo(nx,0);ctx.lineTo(nx,H-30);ctx.stroke();
+  ctx.setLineDash([]);ctx.fillStyle=RED;ctx.fillText('50Hz',nx+2,14);
+}
+
+// ═══════════════════════════════════════════
+//  RENDER LOOP
+// ═══════════════════════════════════════════
+function render(){
+  const wrap=document.getElementById('cwrap');
+  const W=cvs.width=wrap.clientWidth;
+  const H=cvs.height=wrap.clientHeight;
+  ctx.clearRect(0,0,W,H);
+  if(view==='single')     drawSingle(W,H);
+  else if(view==='multi') drawMulti(W,H);
+  else                    drawFFT(W,H);
+  requestAnimationFrame(render);
+}
+
+// ═══════════════════════════════════════════
+//  DEMO PUMP
+// ═══════════════════════════════════════════
+function startDemo(){
+  clearInterval(dTimer);
+  dTimer=setInterval(()=>{
+    if(src!=='demo') return;
+    for(let i=0;i<5;i++){dT+=1/SPS;push(ecgSamp(dT,dBPM));}
+  },20);
+}
+
+// ═══════════════════════════════════════════
+//  SERIAL
+// ═══════════════════════════════════════════
+async function doConnect(){
+  if(port){await doDisc();return;}
+  if(!navigator.serial){log('[ERROR] Use Chrome or Edge!','w');alert('Use Chrome or Edge!');return;}
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});
+    src='serial';clearInterval(dTimer);
+    document.getElementById('cBtn').textContent='⏹ DISCONNECT';
+    document.getElementById('cBtn').className='disc';
+    document.getElementById('sDot').className='live';
+    document.getElementById('sLbl').textContent='SERIAL CONNECTED';
+    log('[SERIAL] Connected @ 115200','i');
+    readLoop();
+  }catch(e){log('[ERROR] '+e.message,'w');port=null;}
+}
+async function doDisc(){
+  try{if(reader){await reader.cancel();reader=null;}if(port){await port.close();port=null;}}catch(e){}
+  src='demo';startDemo();
+  document.getElementById('cBtn').textContent='⚡ CONNECT';
+  document.getElementById('cBtn').className='';
+  document.getElementById('sDot').className='';
+  document.getElementById('sLbl').textContent='DEMO MODE';
+  log('[SERIAL] Disconnected','i');
+}
+async function readLoop(){
+  const dec=new TextDecoderStream();
+  port.readable.pipeTo(dec.writable);
+  reader=dec.readable.getReader();
+  try{
+    while(true){
+      const{value,done}=await reader.read();if(done)break;
+      sBuf+=value;
+      const lines=sBuf.split('\n');sBuf=lines.pop();
+      lines.forEach(ln=>{
+        ln=ln.trim();if(!ln||ln.startsWith('[')) return;
+        const p=ln.split(',');
+        // Accept: raw,uV,filtered  — use filtered (col 2) for display
+        if(p.length>=3){const v=parseFloat(p[2]);if(!isNaN(v))push(v);}
+        else if(p.length>=2){const v=parseFloat(p[1]);if(!isNaN(v))push(v);}
+      });
+    }
+  }catch(e){log('[SERIAL] '+e.message,'w');}
+}
+
+// ═══════════════════════════════════════════
+//  UI
+// ═══════════════════════════════════════════
+function setView(v,btn){
+  view=v;
+  ['bSingle','bMulti','bFFT'].forEach(id=>document.getElementById(id).classList.remove('on'));
+  btn.classList.add('on');
+}
+function selCh(c,btn){
+  document.querySelectorAll('#left button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on'); document.getElementById('bSingle').classList.add('on');
+}
+function doPause(){
+  paused=!paused;
+  document.getElementById('bPause').textContent=paused?'▶ RESUME':'⏸ PAUSE';
+}
+function doClear(){
+  b1.fill(0);b2.fill(0);b3.fill(0);wi=0;tot=0;bpms=[];rMarks=[];lastR=0;
+  sigMin=0;sigMax=0;sigMinSlow=0;sigMaxSlow=0;
+  ['sSamp','sBuf'].forEach(id=>document.getElementById(id).textContent='0');
+  ['vBpm','vAmp','vRR','vSNR'].forEach(id=>document.getElementById(id).textContent='--');
+  document.getElementById('sPP').textContent='-- ms';
+  log('[INFO] Buffer cleared','i');
+}
+function adjScale(m,btn){
+  scaleMultiplier=m;
+  if(m===1){autoScale=true;document.getElementById('scaleInfo').textContent='AUTO SCALE';}
+  else{autoScale=true;document.getElementById('scaleInfo').textContent='SCALE ×'+m;}
+}
+function togF(f){
+  F[f]=!F[f];const on=F[f];
+  document.getElementById('fr-'+f).className='frow'+(on?' on':'');
+  document.getElementById('fn-'+f).className='fname'+(on?' on':'');
+  document.getElementById('fp-'+f).className='pill'+(on?' on':'');
+  const parts=[];
+  if(F.hp)parts.push('HP');if(F.lp)parts.push('LP');
+  if(F.notch)parts.push('NOTCH');if(F.dc)parts.push('DC');
+  document.getElementById('sFilt').textContent=parts.join(' · ')||'ALL OFF';
+  log('[FILTER] '+f.toUpperCase()+' '+(on?'ON':'OFF'),'i');
+}
+function srcDemo(btn){
+  if(port)doDisc();else{src='demo';startDemo();}
+  document.getElementById('bDemo').classList.add('on');
+  document.getElementById('bSerial').classList.remove('on');
+}
+function srcSerial(btn){
+  document.getElementById('bSerial').classList.add('on');
+  document.getElementById('bDemo').classList.remove('on');
+  doConnect();
+}
+
+// ═══════════════════════════════════════════
+//  START
+// ═══════════════════════════════════════════
+log('[INFO] Demo ECG @ 72 BPM','i');
+log('[INFO] Connect ESP32 → click SERIAL');
+startDemo();
+render();
+</script>
+</body>
+</html>
